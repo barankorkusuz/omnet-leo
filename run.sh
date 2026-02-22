@@ -36,12 +36,13 @@ fi
 echo -e "${GREEN}Build successful!${NC}"
 
 # 3. Run simulation
-CONFIG="${1:-TurkeyCoverage}"  # Default config, or pass as argument
+CONFIG="${1:-Visualization}"  # Default to Visualization config for CesiumJS
 
 echo -e "${YELLOW}Running simulation with config: ${CONFIG}${NC}"
 cd simulations
 
-../my-leo -m -u Qtenv -c "$CONFIG" -n "../src:." --image-path="../images" omnetpp.ini
+# Use Cmdenv for headless mode (visualization via CesiumJS)
+../my-leo -u Cmdenv -c "$CONFIG" -n "../src:." --image-path="../images" omnetpp.ini
 
 echo -e "${GREEN}Simulation complete!${NC}"
 echo -e "Results saved in: ${PROJECT_DIR}/simulations/results/"

@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEO Satellite Simulation - 3D Visualization</title>
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.104/Build/Cesium/Cesium.js"></script>
+    <link href="https://cesium.com/downloads/cesiumjs/releases/1.104/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+    <style>
+        html,
+        body,
+        #cesiumContainer {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        #info-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            z-index: 1000;
+            min-width: 250px;
+        }
+
+        #info-panel h2 {
+            margin: 0 0 10px 0;
+            font-size: 18px;
+            color: #4CAF50;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .connected {
+            background: #4CAF50;
+        }
+
+        .disconnected {
+            background: #f44336;
+        }
+
+        .stats {
+            margin-top: 10px;
+            border-top: 1px solid #444;
+            padding-top: 10px;
+        }
+
+        #sim-time {
+            color: #2196F3;
+            font-weight: bold;
+        }
+
+        .speed-controls {
+            margin-top: 15px;
+            border-top: 1px solid #444;
+            padding-top: 15px;
+        }
+
+        .speed-controls h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        .speed-btn {
+            padding: 8px 16px;
+            margin: 2px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        .speed-btn:hover {
+            transform: scale(1.05);
+        }
+
+        .speed-btn.active {
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+
+        .speed-1x {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .speed-2x {
+            background: #2196F3;
+            color: white;
+        }
+
+        .speed-4x {
+            background: #FF9800;
+            color: white;
+        }
+
+        .speed-8x {
+            background: #f44336;
+            color: white;
+        }
+
+        .speed-16x {
+            background: #9C27B0;
+            color: white;
+        }
+
+        .speed-32x {
+            background: #673AB7;
+            color: white;
+        }
+
+        .speed-64x {
+            background: #E91E63;
+            color: white;
+        }
+
+        #current-speed {
+            color: #4CAF50;
+            font-weight: bold;
+        }
+
+        .play-pause-btn {
+            padding: 8px 12px;
+            margin: 2px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+
+        .play-pause-btn:hover {
+            transform: scale(1.05);
+        }
+
+        .play-pause-btn.playing {
+            background: #f44336;
+            color: white;
+        }
+
+        .play-pause-btn.paused {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .play-pause-btn:disabled {
+            background: #666;
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+
+        .speed-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .sim-controls {
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #444;
+        }
+
+        .sim-controls h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        #scenario-select {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border: none;
+            font-size: 14px;
+        }
+
+        .sim-btn {
+            width: 100%;
+            padding: 10px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+
+        .sim-btn:hover {
+            transform: scale(1.02);
+        }
+
+        .sim-btn.start {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .sim-btn.stop {
+            background: #f44336;
+            color: white;
+        }
+
+        .sim-btn:disabled {
+            background: #666;
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="cesiumContainer"></div>
+    <div id="info-panel">
+        <h2>🛰️ LEO Satellite Network</h2>
+        <div class="status">
+            <div id="status-dot" class="status-dot disconnected"></div>
+            <span id="status-text">Disconnected</span>
+        </div>
+        <div class="sim-controls">
+            <h3>Scenario</h3>
+            <select id="scenario-select">
+                <option value="">Loading scenarios...</option>
+            </select>
+            <button id="sim-btn" class="sim-btn start" onclick="toggleSimulation()" disabled>Start Simulation</button>
+        </div>
+        <div class="stats">
+            <div>Simulation Time: <span id="sim-time">0.00s</span></div>
+            <div>Satellites: <span id="sat-count">0</span></div>
+            <div>Ground Stations: <span id="gs-count">0</span></div>
+        </div>
+        <div class="speed-controls">
+            <h3>Simulation Speed: <span id="current-speed">1x</span></h3>
+            <button id="play-pause-btn" class="play-pause-btn paused" onclick="togglePlayPause()" disabled>▶</button>
+            <button class="speed-btn speed-1x active" onclick="setSpeed(1)" disabled>1x</button>
+            <button class="speed-btn speed-2x" onclick="setSpeed(2)" disabled>2x</button>
+            <button class="speed-btn speed-4x" onclick="setSpeed(4)" disabled>4x</button>
+            <button class="speed-btn speed-8x" onclick="setSpeed(8)" disabled>8x</button>
+            <button class="speed-btn speed-16x" onclick="setSpeed(16)" disabled>16x</button>
+            <button class="speed-btn speed-32x" onclick="setSpeed(32)" disabled>32x</button>
+            <button class="speed-btn speed-64x" onclick="setSpeed(64)" disabled>64x</button>
+        </div>
+    </div>
+
+    <script>
+        // Create Cesium viewer with ESRI satellite imagery (free, no token)
+        const viewer = new Cesium.Viewer('cesiumContainer', {
+            animation: false,
+            timeline: false,
+            baseLayerPicker: true,  // Allow user to switch layers
+            geocoder: false,
+            homeButton: true,
+            sceneModePicker: true,
+            navigationHelpButton: false,
+            imageryProvider: new Cesium.ArcGisMapServerImageryProvider({
+                url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer'
+            })
+        });
+
+        // Add atmosphere effect for realistic look
+        viewer.scene.skyAtmosphere.show = true;
+
+        // Enable lighting based on sun position
+        viewer.scene.globe.enableLighting = true;
+
+        // Set initial view to Turkey
+        viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(35.0, 39.0, 8000000),
+            duration: 2
+        });
+
+
+        // Entity collections
+        let satellites = {};
+        let groundStations = {};
+        const orbitLines = {};
+        let activeLinks = {};
+
+        // Time buffer for smooth interpolation
+        const RENDER_DELAY = 150; // ms - render this much behind real-time
+        let timeBuffer = []; // Array of {realTime, simTime} pairs
+        let simSpeed = 1;
+
+        // Get interpolated simulation time (with buffering)
+        function getInterpolatedSimTime() {
+            if (timeBuffer.length === 0) return 0;
+            if (timeBuffer.length === 1) return timeBuffer[0].simTime;
+
+            const renderTime = Date.now() - RENDER_DELAY;
+
+            // Find two buffer entries that bracket renderTime
+            for (let i = 1; i < timeBuffer.length; i++) {
+                if (timeBuffer[i].realTime >= renderTime) {
+                    const prev = timeBuffer[i - 1];
+                    const next = timeBuffer[i];
+                    // Interpolate between prev and next
+                    const t = (renderTime - prev.realTime) / (next.realTime - prev.realTime);
+                    return prev.simTime + t * (next.simTime - prev.simTime);
+                }
+            }
+
+            // If we're past all buffer entries, extrapolate from last two
+            const last = timeBuffer[timeBuffer.length - 1];
+            const prev = timeBuffer[timeBuffer.length - 2] || last;
+            if (last.realTime === prev.realTime) return last.simTime;
+
+            const rate = (last.simTime - prev.simTime) / (last.realTime - prev.realTime);
+            return last.simTime + rate * (renderTime - last.realTime);
+        }
+
+        // Add new time sample to buffer
+        function addTimeToBuffer(simTime) {
+            const now = Date.now();
+            timeBuffer.push({ realTime: now, simTime: simTime });
+
+            // Keep only last 500ms of buffer
+            const cutoff = now - 500;
+            while (timeBuffer.length > 2 && timeBuffer[0].realTime < cutoff) {
+                timeBuffer.shift();
+            }
+        }
+
+        // Constants for orbital calculations (MUST match OMNeT++ PositionUtils.h)
+        const EARTH_RADIUS = 6371.0; // km
+        const EARTH_MU = 398600.4418; // km³/s² - Earth's gravitational parameter
+        const EARTH_ROTATION_RATE = 7.2921159e-5; // rad/s
+        const DEG_TO_RAD = Math.PI / 180;
+
+        // Solve Kepler's Equation: M = E - e*sin(E) for E (Eccentric Anomaly)
+        function solveKepler(M, e) {
+            let E = M; // Initial guess
+            for (let i = 0; i < 10; i++) {
+                const f = E - e * Math.sin(E) - M;
+                const df = 1 - e * Math.cos(E);
+                E = E - f / df;
+            }
+            return E;
+        }
+
+        // Calculate satellite position from orbital parameters (matches OMNeT++ exactly)
+        function calculateSatellitePosition(orbitalParams, time) {
+            const { altitude, inclination, raan, initialAngle, eccentricity = 0, argPerigee = 0 } = orbitalParams;
+
+            // 1. Semi-major axis
+            const a = EARTH_RADIUS + altitude;
+
+            // 2. Mean Motion (n)
+            const n = Math.sqrt(EARTH_MU / (a * a * a)); // rad/s
+
+            // 3. Mean Anomaly (M) at time t
+            const M_0 = initialAngle * DEG_TO_RAD;
+            const M = M_0 + n * time;
+
+            // 4. Eccentric Anomaly (E) - solve Kepler's equation
+            const E = solveKepler(M, eccentricity);
+
+            // 5. True Anomaly (nu)
+            const sqrt_1_e2 = Math.sqrt(1 - eccentricity * eccentricity);
+            const sin_nu = (sqrt_1_e2 * Math.sin(E)) / (1 - eccentricity * Math.cos(E));
+            const cos_nu = (Math.cos(E) - eccentricity) / (1 - eccentricity * Math.cos(E));
+            const nu = Math.atan2(sin_nu, cos_nu);
+
+            // 6. Radius (r)
+            const r = a * (1 - eccentricity * Math.cos(E));
+
+            // 7. Position in Orbital Plane (PQW frame)
+            const u = nu + argPerigee * DEG_TO_RAD; // Argument of Latitude
+            const x_orbital = r * Math.cos(u);
+            const y_orbital = r * Math.sin(u);
+
+            // 8. Rotate to ECI (Earth-Centered Inertial)
+            const raanRad = raan * DEG_TO_RAD;
+            const incRad = inclination * DEG_TO_RAD;
+
+            const x_eci = x_orbital * Math.cos(raanRad) - y_orbital * Math.cos(incRad) * Math.sin(raanRad);
+            const y_eci = x_orbital * Math.sin(raanRad) + y_orbital * Math.cos(incRad) * Math.cos(raanRad);
+            const z_eci = y_orbital * Math.sin(incRad);
+
+            // 9. ECI -> ECEF Transformation (Earth Rotation)
+            const theta_gst = EARTH_ROTATION_RATE * time;
+
+            const x_ecef = x_eci * Math.cos(theta_gst) + y_eci * Math.sin(theta_gst);
+            const y_ecef = -x_eci * Math.sin(theta_gst) + y_eci * Math.cos(theta_gst);
+            const z_ecef = z_eci;
+
+            // 10. ECEF to Lat/Lon (matches ecefToGeo in PositionUtils.cc)
+            const r_total = Math.sqrt(x_ecef * x_ecef + y_ecef * y_ecef + z_ecef * z_ecef);
+            const lat = Math.asin(z_ecef / r_total) * 180 / Math.PI;
+            const lon = Math.atan2(y_ecef, x_ecef) * 180 / Math.PI;
+
+            return { lat, lon, alt: altitude * 1000 }; // alt in meters for Cesium
+        }
+
+        function clearAllEntities() {
+            console.log('Clearing all entities...');
+            viewer.entities.removeAll();
+            satellites = {};
+            groundStations = {};
+            activeLinks = {};
+            timeBuffer = [];
+            console.log('All entities cleared');
+        }
+
+        // Get node position by ID (satellite or ground station)
+        function getNodePosition(nodeId) {
+            // Check if it's a satellite (ID 1-18)
+            if (satellites[nodeId]) {
+                const orbitalParams = satellites[nodeId]._orbitalParams;
+                const simTime = isPlaying ? getInterpolatedSimTime() : (timeBuffer.length > 0 ? timeBuffer[timeBuffer.length - 1].simTime : 0);
+                const pos = calculateSatellitePosition(orbitalParams, simTime);
+                return Cesium.Cartesian3.fromDegrees(pos.lon, pos.lat, pos.alt);
+            }
+            // Check if it's a ground station (address 99, 101-110)
+            for (const name in groundStations) {
+                const gs = groundStations[name];
+                if (gs._address === nodeId) {
+                    return gs.position.getValue(Cesium.JulianDate.now());
+                }
+            }
+            return null;
+        }
+
+        // Update active links visualization
+        const LINK_FADE_TIME = 1500; // ms 
+
+        function updateLinks(linksData) {
+            const now = Date.now();
+
+            // Update or create links
+            linksData.forEach(link => {
+                const key = link.from + '-' + link.to;
+
+                if (!activeLinks[key]) {
+                    // Create new link entity
+                    const linkData = {
+                        from: link.from,
+                        to: link.to,
+                        lastActive: now,
+                        bytes: link.bytes
+                    };
+
+                    activeLinks[key] = viewer.entities.add({
+                        id: 'link-' + key,
+                        polyline: {
+                            positions: new Cesium.CallbackProperty(() => {
+                                const fromPos = getNodePosition(linkData.from);
+                                const toPos = getNodePosition(linkData.to);
+                                if (fromPos && toPos) {
+                                    return [fromPos, toPos];
+                                }
+                                return [];
+                            }, false),
+                            width: new Cesium.CallbackProperty(() => {
+                                // Don't fade when paused
+                                if (!isPlaying) {
+                                    const baseWidth = linkData.bytes > 50000 ? 2 : (linkData.bytes > 10000 ? 1.5 : 1);
+                                    return baseWidth + 0.5;
+                                }
+                                const elapsed = Date.now() - linkData.lastActive;
+                                const fade = Math.max(0, 1 - elapsed / LINK_FADE_TIME);
+                                const baseWidth = linkData.bytes > 50000 ? 2 : (linkData.bytes > 10000 ? 1.5 : 1);
+                                return baseWidth * fade + 0.5;
+                            }, false),
+                            material: new Cesium.ColorMaterialProperty(
+                                new Cesium.CallbackProperty(() => {
+                                    let color;
+                                    if (linkData.bytes > 100000) {
+                                        color = Cesium.Color.RED;
+                                    } else if (linkData.bytes > 50000) {
+                                        color = Cesium.Color.ORANGE;
+                                    } else if (linkData.bytes > 10000) {
+                                        color = Cesium.Color.YELLOW;
+                                    } else {
+                                        color = Cesium.Color.LIME;
+                                    }
+                                    // Don't fade when paused
+                                    if (!isPlaying) {
+                                        return color.withAlpha(0.8);
+                                    }
+                                    const elapsed = Date.now() - linkData.lastActive;
+                                    const fade = Math.max(0, 1 - elapsed / LINK_FADE_TIME);
+                                    return color.withAlpha(fade * 0.8);
+                                }, false)
+                            )
+                        }
+                    });
+                    activeLinks[key]._linkData = linkData;
+                } else {
+                    // Update existing link
+                    const linkData = activeLinks[key]._linkData;
+                    linkData.lastActive = now;
+                    linkData.bytes = link.bytes;
+                }
+            });
+
+            // Remove fully faded links (only when playing)
+            if (isPlaying) {
+                for (const key in activeLinks) {
+                    const linkData = activeLinks[key]._linkData;
+                    const elapsed = now - linkData.lastActive;
+                    if (elapsed > LINK_FADE_TIME) {
+                        viewer.entities.remove(activeLinks[key]);
+                        delete activeLinks[key];
+                    }
+                }
+            }
+        }
+
+        // WebSocket connection
+        let ws = null;
+        let reconnectTimeout = null;
+
+        function connect() {
+            ws = new WebSocket('ws://localhost:8765');
+
+            ws.onopen = () => {
+                console.log('Connected to WebSocket bridge');
+                document.getElementById('status-dot').className = 'status-dot connected';
+                document.getElementById('status-text').textContent = 'Connected';
+            };
+
+            ws.onclose = () => {
+                console.log('Disconnected from WebSocket bridge');
+                document.getElementById('status-dot').className = 'status-dot disconnected';
+                document.getElementById('status-text').textContent = 'Disconnected';
+                // Reconnect after 2 seconds
+                reconnectTimeout = setTimeout(connect, 2000);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+
+                    if (data.type === 'scenarios') {
+                        // Received scenario list from bridge
+                        populateScenarios(data.scenarios);
+                        if (data.running) {
+                            updateSimulationUI(true);
+                        }
+                    } else if (data.type === 'sim_status') {
+                        // Simulation started/stopped
+                        if (data.status === 'started') {
+                            console.log('Simulation started: ' + data.scenario);
+                            updateSimulationUI(true);
+                        } else if (data.status === 'stopped') {
+                            console.log('Simulation stopped');
+                            simulationRunning = false;  // Stop processing data first
+                            clearAllEntities();
+                            updateSimulationUI(false);
+                        }
+                    } else if (data.time !== undefined && simulationRunning) {
+                        // Regular simulation data (only process if simulation is running)
+                        updateVisualization(data);
+                    }
+                } catch (e) {
+                    console.error('Failed to parse message:', e);
+                }
+            };
+        }
+
+        let currentSpeed = 1;
+        let isPlaying = false;  // Start paused
+        let simulationRunning = false;
+
+        function toggleSimulation() {
+            const btn = document.getElementById('sim-btn');
+            const select = document.getElementById('scenario-select');
+
+            if (!simulationRunning) {
+                // Start simulation
+                const scenario = select.value;
+                if (!scenario) {
+                    alert('Please select a scenario');
+                    return;
+                }
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'start', scenario: scenario }));
+                    btn.textContent = 'Starting...';
+                    btn.disabled = true;
+                    select.disabled = true;
+                }
+            } else {
+                // Stop simulation
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'stop' }));
+                    btn.textContent = 'Stopping...';
+                    btn.disabled = true;
+                }
+            }
+        }
+
+        function updateSimulationUI(running) {
+            simulationRunning = running;
+            const btn = document.getElementById('sim-btn');
+            const select = document.getElementById('scenario-select');
+            const playPauseBtn = document.getElementById('play-pause-btn');
+            const speedBtns = document.querySelectorAll('.speed-btn');
+
+            if (running) {
+                btn.textContent = 'Stop Simulation';
+                btn.className = 'sim-btn stop';
+                btn.disabled = false;
+                select.disabled = true;
+                playPauseBtn.disabled = false;
+                speedBtns.forEach(b => b.disabled = false);
+            } else {
+                btn.textContent = 'Start Simulation';
+                btn.className = 'sim-btn start';
+                btn.disabled = false;
+                select.disabled = false;
+                playPauseBtn.disabled = true;
+                speedBtns.forEach(b => b.disabled = true);
+                // Reset stats
+                document.getElementById('sim-time').textContent = '0.00s';
+                document.getElementById('sat-count').textContent = '0';
+                document.getElementById('gs-count').textContent = '0';
+                // Reset play state
+                isPlaying = false;
+                playPauseBtn.textContent = '▶';
+                playPauseBtn.className = 'play-pause-btn paused';
+            }
+        }
+
+        function populateScenarios(scenarios) {
+            const select = document.getElementById('scenario-select');
+            select.innerHTML = '';
+            scenarios.forEach(s => {
+                const option = document.createElement('option');
+                option.value = s.id;
+                option.textContent = s.name;
+                select.appendChild(option);
+            });
+            document.getElementById('sim-btn').disabled = false;
+        }
+
+        function togglePlayPause() {
+            const btn = document.getElementById('play-pause-btn');
+            if (isPlaying) {
+                // Pause
+                isPlaying = false;
+                btn.textContent = '▶';
+                btn.className = 'play-pause-btn paused';
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'pause' }));
+                    console.log('Simulation paused');
+                }
+            } else {
+                // Resume
+                isPlaying = true;
+                btn.textContent = '⏸';
+                btn.className = 'play-pause-btn playing';
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'resume' }));
+                    console.log('Simulation resumed');
+                }
+            }
+        }
+
+        function setSpeed(speed) {
+            currentSpeed = speed;
+            document.getElementById('current-speed').textContent = speed + 'x';
+
+            // Update button states
+            document.querySelectorAll('.speed-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelector('.speed-' + speed + 'x').classList.add('active');
+
+            // Send speed command to backend
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'speed', value: speed }));
+                console.log('Speed set to ' + speed + 'x');
+            }
+        }
+
+        function updateVisualization(data) {
+            // Add time sample to buffer for smooth interpolation
+            addTimeToBuffer(data.time);
+
+            if (data.speed) {
+                simSpeed = data.speed;
+                document.getElementById('current-speed').textContent = data.speed + 'x';
+            }
+
+            document.getElementById('sim-time').textContent = data.time.toFixed(2) + 's';
+            document.getElementById('sat-count').textContent = data.satellites.length;
+            document.getElementById('gs-count').textContent = data.groundStations.length;
+
+            // Store orbital parameters and create satellites
+            data.satellites.forEach(sat => {
+                if (!satellites[sat.id]) {
+                    // Store orbital parameters for this satellite
+                    const orbitalParams = {
+                        altitude: sat.alt,           // km
+                        inclination: sat.inc,        // degrees
+                        raan: sat.raan,              // degrees
+                        initialAngle: sat.initAngle, // degrees
+                        eccentricity: sat.ecc || 0,  // 0 = circular orbit
+                        argPerigee: sat.argPer || 0  // degrees
+                    };
+
+                    satellites[sat.id] = viewer.entities.add({
+                        id: 'sat-' + sat.id,
+                        position: new Cesium.CallbackProperty(() => {
+                            // Calculate position based on buffered interpolated time
+                            const simTime = isPlaying ? getInterpolatedSimTime() : (timeBuffer.length > 0 ? timeBuffer[timeBuffer.length - 1].simTime : 0);
+                            const pos = calculateSatellitePosition(orbitalParams, simTime);
+                            return Cesium.Cartesian3.fromDegrees(pos.lon, pos.lat, pos.alt);
+                        }, false),
+                        point: {
+                            pixelSize: 8,
+                            color: Cesium.Color.CYAN,
+                            outlineColor: Cesium.Color.WHITE,
+                            outlineWidth: 1
+                        },
+                        label: {
+                            text: 'SAT-' + sat.id,
+                            font: '12px sans-serif',
+                            fillColor: Cesium.Color.WHITE,
+                            outlineColor: Cesium.Color.BLACK,
+                            outlineWidth: 2,
+                            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                            pixelOffset: new Cesium.Cartesian2(0, -12)
+                        }
+                    });
+                    satellites[sat.id]._orbitalParams = orbitalParams;
+                }
+                // Orbital params don't change, position is calculated in CallbackProperty
+            });
+
+            // Update ground stations (only create once)
+            data.groundStations.forEach(gs => {
+                if (!groundStations[gs.name]) {
+                    const position = Cesium.Cartesian3.fromDegrees(gs.lon, gs.lat, gs.alt);
+                    groundStations[gs.name] = viewer.entities.add({
+                        id: 'gs-' + gs.name,
+                        position: position,
+                        point: {
+                            pixelSize: 12,
+                            color: Cesium.Color.ORANGE,
+                            outlineColor: Cesium.Color.WHITE,
+                            outlineWidth: 2
+                        },
+                        label: {
+                            text: gs.name,
+                            font: '14px sans-serif',
+                            fillColor: Cesium.Color.YELLOW,
+                            outlineColor: Cesium.Color.BLACK,
+                            outlineWidth: 2,
+                            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                            verticalOrigin: Cesium.VerticalOrigin.TOP,
+                            pixelOffset: new Cesium.Cartesian2(0, 15)
+                        }
+                    });
+                    groundStations[gs.name]._address = gs.address;
+                }
+            });
+
+            // Update active links visualization
+            if (data.links && data.links.length > 0) {
+                updateLinks(data.links);
+            }
+        }
+
+        // Start connection
+        connect();
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            if (reconnectTimeout) clearTimeout(reconnectTimeout);
+            if (ws) ws.close();
+        });
+    </script>
+</body>
+
+</html>
