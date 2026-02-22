@@ -15,6 +15,15 @@ channel InterSatelliteLink extends ned.DatarateChannel {
         datarate = default(10Gbps);
 }
 
+// --- WebSocket Broadcaster for CesiumJS ---
+simple WebSocketBroadcaster {
+    parameters:
+        @display("p=50,50;i=misc/cloud");
+        int port = default(9999);
+        int commandPort = default(9998);  // UDP port for speed commands
+        double broadcastInterval @unit("s") = default(0.1s);
+}
+
 // --- Modules ---
 simple Satellite{
     parameters:
@@ -63,6 +72,12 @@ network LEONetwork {
         // Total Sats = 18 (for Turkey 24/7 coverage)
 
     submodules:
+        // WebSocket broadcaster for CesiumJS visualization
+        broadcaster: WebSocketBroadcaster {
+            port = 9999;
+            broadcastInterval = 0.1s;
+        }
+
         // 18 Satellites in 3 orbital planes (Walker 50:18/3/1)
         sat[numPlanes * satsPerPlane]: Satellite {
             parameters:

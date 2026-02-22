@@ -1,5 +1,6 @@
 #include "GroundStation.h"
 #include "DataPacket.h"
+#include "../utils/TrafficTracker.h"
 #include "omnetpp/checkandcast.h"
 #include "omnetpp/cdataratechannel.h"
 #include "omnetpp/cmessage.h"
@@ -147,6 +148,18 @@ void GroundStation::processTxQueue() {
         }
     } else {
         txQueue->pop();
+
+        // Record traffic for visualization
+        if (currentSatellite) {
+            int destId = currentSatellite->par("satelliteId").intValue();
+            long msgBytes = 100; // Default
+            if (cPacket *pkt = dynamic_cast<cPacket*>(msg)) {
+                msgBytes = pkt->getBitLength() / 8;
+                if (msgBytes <= 0) msgBytes = 100;
+            }
+            TrafficTracker::getInstance().recordTraffic(myAddress, destId, msgBytes);
+        }
+
         send(msg, "groundLink$o", 0);
     }
 }

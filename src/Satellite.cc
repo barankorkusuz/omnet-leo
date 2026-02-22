@@ -1,6 +1,7 @@
 #include "Satellite.h"
 #include "modules/DataPacket.h"
 #include "modules/RoutingMessage.h"
+#include "utils/TrafficTracker.h"
 #include "omnetpp/checkandcast.h"
 #include "omnetpp/chistogram.h"
 #include "omnetpp/cmessage.h"
@@ -28,6 +29,13 @@ void Satellite::initialize() {
   maxISLRange = par("maxISLRange");
 
   currentPosition = calculateSatellitePositionECEF(orbitParams, 0.0);
+
+  // Update display position immediately so visualization shows correct initial positions
+  GeoCoord geo = ecefToGeo(currentPosition);
+  Position3D screenPos = geoToScreen(geo, 1000.0, 500.0);
+  getDisplayString().setTagArg("p", 0, (long)screenPos.x);
+  getDisplayString().setTagArg("p", 1, (long)screenPos.y);
+
   updateNeighborList();
   findNeighborSatellites();
 
@@ -210,6 +218,23 @@ void Satellite::processTxQueue() {
   } else {
     // Channel free! Send it.
     txQueue->pop();
+
+    // Record traffic for visualization
+    cGate *destGate = outGate->getPathEndGate();
+    cModule *destMod = destGate->getOwnerModule();
+    int destId = -1;
+    if (strcmp(destMod->getClassName(), "Satellite") == 0) {
+      destId = destMod->par("satelliteId").intValue();
+    } else if (strcmp(destMod->getClassName(), "GroundStation") == 0) {
+      destId = destMod->par("address").intValue();
+    }
+    long msgBytes = 100; // Default size
+    if (cPacket *pkt = dynamic_cast<cPacket*>(msg)) {
+      msgBytes = pkt->getBitLength() / 8;
+      if (msgBytes <= 0) msgBytes = 100;
+    }
+    TrafficTracker::getInstance().recordTraffic(satelliteId, destId, msgBytes);
+
     send(msg, "radioOut$o", gateIndex);
   }
 }
