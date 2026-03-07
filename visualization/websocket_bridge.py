@@ -33,9 +33,16 @@ command_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 # Available scenarios
 SCENARIOS = [
-    {"id": "Visualization", "name": "Visualization (Real-time 3D)"},
-    {"id": "TurkeyCoverage", "name": "Turkey 24/7 Coverage"},
-    {"id": "TurkeyCoverageHighLoad", "name": "Turkey Coverage - High Load"}
+    {"id": "Baseline",       "name": "Baseline (3x6, 550km, 10Gbps ISL)"},
+    {"id": "ScaleMinimal",   "name": "Scale: Minimal (2x4 = 8 sats)"},
+    {"id": "ScaleDense",     "name": "Scale: Dense (4x8 = 32 sats)"},
+    {"id": "AltitudeLow",    "name": "Altitude: Low (340km)"},
+    {"id": "AltitudeHigh",   "name": "Altitude: High (1200km)"},
+    {"id": "TrafficLow",     "name": "Traffic: Low"},
+    {"id": "TrafficHigh",    "name": "Traffic: High"},
+    {"id": "TrafficExtreme", "name": "Traffic: Extreme (saturation)"},
+    {"id": "ISLLow",         "name": "ISL: Low (1 Gbps)"},
+    {"id": "ISLHigh",        "name": "ISL: High (100 Gbps)"},
 ]
 
 async def broadcast_to_clients(message):
@@ -132,7 +139,7 @@ async def websocket_handler(websocket):
                     command_socket.sendto(b"RESUME", (OMNET_HOST, OMNET_COMMAND_PORT))
                     print(f"[WS] RESUME command sent")
                 elif cmd.get('type') == 'start':
-                    scenario = cmd.get('scenario', 'Visualization')
+                    scenario = cmd.get('scenario', 'Baseline')
                     if start_simulation(scenario):
                         await broadcast_to_clients(json.dumps({
                             "type": "sim_status",

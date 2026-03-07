@@ -8,3 +8,5 @@ simulations/.qtenvrc
 my-leo
 Makefile
 analysis_output/
+presentation.md
+SCENARIOS.md
