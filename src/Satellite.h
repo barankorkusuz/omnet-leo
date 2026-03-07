@@ -35,9 +35,13 @@ private:
   // ... existing members ...
   Position3D currentPosition;
   cMessage *updateTimer;
-  cMessage *trafficTimer;
 
   double maxISLRange;
+  double islDatarate;
+  double positionUpdateInterval;
+  double processingDelay;
+
+  void setupISLConnections();
 
   struct NeighborInfo {
     cModule *module;

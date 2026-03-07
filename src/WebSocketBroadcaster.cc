@@ -163,12 +163,9 @@ std::string WebSocketBroadcaster::buildJSON() {
     json << "],\"groundStations\":[";
 
     first = true;
-    std::vector<std::string> gsNames = {"istanbul", "sivas", "kastamonu", "ordu",
-                                         "giresun", "tokat", "erzurum", "malatya",
-                                         "samsun", "trabzon", "sinop"};
-
-    for (const auto& name : gsNames) {
-        cModule *gs = network->getSubmodule(name.c_str());
+    int numGS = network->par("numGroundStations").intValue();
+    for (int i = 0; i < numGS; i++) {
+        cModule *gs = network->getSubmodule("gs", i);
         if (gs) {
             if (!first) json << ",";
             first = false;

@@ -15,6 +15,12 @@ private:
   int myAddress;
   Position3D position;
   double maxRange;
+  double handoverInterval;
+  double processingDelay;
+  double channelDatarate;
+  int hubAddress;
+  int destinationRangeStart;
+  int destinationRangeEnd;
   cModule *currentSatellite;     // current connected satellite
   int currentSatGateIndex;       // gate index on satellite side for this GS
   cMessage *handoverTimer;

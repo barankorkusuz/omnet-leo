@@ -7,6 +7,7 @@
 #include "omnetpp/cmessage.h"
 #include "omnetpp/cmodule.h"
 #include "omnetpp/coutvector.h"
+#include "omnetpp/cdataratechannel.h"
 #include "omnetpp/csimulation.h"
 #include <cstring>
 
@@ -15,7 +16,7 @@ void Satellite::initialize() {
   // Queue Init - MUST BE FIRST because updateNeighborList sends packets!
   txQueue = new cQueue("txQueue");
   txFinishTimer = new cMessage("txFinishTimer");
-  maxQueueSize = 1000; // Standard Router Buffer size
+  maxQueueSize = par("maxQueueSize").intValue();
 
   satelliteId = par("satelliteId").intValue();
 
@@ -26,7 +27,10 @@ void Satellite::initialize() {
   orbitParams.trueAnomaly = par("initialAngle");
   orbitParams.eccentricity = par("eccentricity");
 
+  islDatarate = par("islDatarate").doubleValue();
   maxISLRange = par("maxISLRange");
+  positionUpdateInterval = par("positionUpdateInterval").doubleValue();
+  processingDelay = par("processingDelay").doubleValue();
 
   currentPosition = calculateSatellitePositionECEF(orbitParams, 0.0);
 
@@ -36,6 +40,9 @@ void Satellite::initialize() {
   getDisplayString().setTagArg("p", 0, (long)screenPos.x);
   getDisplayString().setTagArg("p", 1, (long)screenPos.y);
 
+  // Create ISL connections dynamically at runtime
+  setupISLConnections();
+
   updateNeighborList();
   findNeighborSatellites();
 
@@ -44,10 +51,7 @@ void Satellite::initialize() {
      << currentPosition.z << ") km" << endl;
 
   updateTimer = new cMessage("updatePosition");
-  scheduleAt(simTime() + 1.0, updateTimer);
-
-  // Traffic generation disabled - satellites are only routers
-  trafficTimer = nullptr;
+  scheduleAt(simTime() + positionUpdateInterval, updateTimer);
 
   endToEndDelay = new cOutVector("endToEndDelay");
   hopCountVector = new cOutVector("hopCount");
@@ -88,7 +92,7 @@ void Satellite::handleMessage(cMessage *msg) {
        << ", " << currentPosition.y << ", " << currentPosition.z << ") km"
        << endl;
 
-    scheduleAt(simTime() + 1.0, updateTimer);
+    scheduleAt(simTime() + positionUpdateInterval, updateTimer);
   } else if (dynamic_cast<RoutingMessage *>(msg) != nullptr) {
     processRoutingMessage(check_and_cast<RoutingMessage *>(msg));
   } else if (dynamic_cast<DataPacket *>(msg) != nullptr) {
@@ -351,8 +355,8 @@ void Satellite::updateNeighborList() {
       if (channel) {
         // delay = distance / speed_of_light + processing
         double propagationDelay = distance / 299792.458;  // km / (km/s) = seconds
-        double processingDelay = 0.001;  // 1ms processing delay
-        double totalDelay = propagationDelay + processingDelay;
+        double procDelay = processingDelay;
+        double totalDelay = propagationDelay + procDelay;
         channel->par("delay").setDoubleValue(totalDelay);
       }
 
@@ -529,4 +533,111 @@ void Satellite::processRoutingMessage(RoutingMessage *msg) {
   }
   delete msg;
 }
+void Satellite::setupISLConnections() {
+  cModule *network = getParentModule();
+  int numPlanes = network->par("numPlanes").intValue();
+  int satsPerPlane = network->par("satsPerPlane").intValue();
+
+  // Calculate my plane index and position within the plane
+  // satelliteId is 1-based, array index is 0-based
+  int myIndex = satelliteId - 1;
+  int myPlane = myIndex / satsPerPlane;
+  int myPosInPlane = myIndex % satsPerPlane;
+
+  EV << "Satellite " << satelliteId << " setting up ISL connections "
+     << "(plane=" << myPlane << ", pos=" << myPosInPlane << ")" << endl;
+
+  // --- Intra-plane ring: connect to the NEXT satellite in the same plane ---
+  {
+    int nextPosInPlane = (myPosInPlane + 1) % satsPerPlane;
+    int nextIndex = myPlane * satsPerPlane + nextPosInPlane;
+    cModule *nextSat = network->getSubmodule("sat", nextIndex);
+
+    if (nextSat) {
+      // Expand my outgoing gate
+      int myOutSize = gateSize("radioOut");
+      setGateSize("radioOut", myOutSize + 1);
+      setGateSize("radioIn", myOutSize + 1);
+
+      // Expand remote incoming gate
+      int remoteInSize = nextSat->gateSize("radioIn");
+      nextSat->setGateSize("radioIn", remoteInSize + 1);
+      nextSat->setGateSize("radioOut", remoteInSize + 1);
+
+      cGate *myOutGate = gate("radioOut$o", myOutSize);
+      cGate *remoteInGate = nextSat->gate("radioIn$i", remoteInSize);
+      cGate *remoteOutGate = nextSat->gate("radioOut$o", remoteInSize);
+      cGate *myInGate = gate("radioIn$i", myOutSize);
+
+      // Calculate distance for delay
+      double distance = calculateDistanceToSatellite(nextSat);
+      double propagationDelay = distance / 299792.458;
+      double totalDelay = propagationDelay + processingDelay;
+
+      // Forward channel: me -> next
+      cDatarateChannel *chFwd = cDatarateChannel::create("isl");
+      chFwd->setDatarate(islDatarate);
+      chFwd->setDelay(totalDelay);
+      myOutGate->connectTo(remoteInGate, chFwd);
+      chFwd->callInitialize();
+
+      // Reverse channel: next -> me
+      cDatarateChannel *chRev = cDatarateChannel::create("isl");
+      chRev->setDatarate(islDatarate);
+      chRev->setDelay(totalDelay);
+      remoteOutGate->connectTo(myInGate, chRev);
+      chRev->callInitialize();
+
+      EV << "  Intra-plane ISL: sat[" << myIndex << "] <-> sat[" << nextIndex << "]"
+         << " (distance: " << distance << " km)" << endl;
+    }
+  }
+
+  // --- Inter-plane cross-link: connect to the NEXT plane's same position ---
+  {
+    int nextPlane = (myPlane + 1) % numPlanes;
+    int crossIndex = nextPlane * satsPerPlane + myPosInPlane;
+    cModule *crossSat = network->getSubmodule("sat", crossIndex);
+
+    if (crossSat) {
+      // Expand my outgoing gate
+      int myOutSize = gateSize("radioOut");
+      setGateSize("radioOut", myOutSize + 1);
+      setGateSize("radioIn", myOutSize + 1);
+
+      // Expand remote incoming gate
+      int remoteInSize = crossSat->gateSize("radioIn");
+      crossSat->setGateSize("radioIn", remoteInSize + 1);
+      crossSat->setGateSize("radioOut", remoteInSize + 1);
+
+      cGate *myOutGate = gate("radioOut$o", myOutSize);
+      cGate *remoteInGate = crossSat->gate("radioIn$i", remoteInSize);
+      cGate *remoteOutGate = crossSat->gate("radioOut$o", remoteInSize);
+      cGate *myInGate = gate("radioIn$i", myOutSize);
+
+      // Calculate distance for delay
+      double distance = calculateDistanceToSatellite(crossSat);
+      double propagationDelay = distance / 299792.458;
+      double totalDelay = propagationDelay + processingDelay;
+
+      // Forward channel: me -> cross
+      cDatarateChannel *chFwd = cDatarateChannel::create("isl");
+      chFwd->setDatarate(islDatarate);
+      chFwd->setDelay(totalDelay);
+      myOutGate->connectTo(remoteInGate, chFwd);
+      chFwd->callInitialize();
+
+      // Reverse channel: cross -> me
+      cDatarateChannel *chRev = cDatarateChannel::create("isl");
+      chRev->setDatarate(islDatarate);
+      chRev->setDelay(totalDelay);
+      remoteOutGate->connectTo(myInGate, chRev);
+      chRev->callInitialize();
+
+      EV << "  Inter-plane ISL: sat[" << myIndex << "] <-> sat[" << crossIndex << "]"
+         << " (distance: " << distance << " km)" << endl;
+    }
+  }
+}
+
 Define_Module(Satellite);

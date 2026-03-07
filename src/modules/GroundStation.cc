@@ -27,6 +27,12 @@ void GroundStation::initialize() {
   getDisplayString().setTagArg("p", 1, (long)screenPos.y);
 
   maxRange = par("maxRange");
+  handoverInterval = par("handoverInterval").doubleValue();
+  processingDelay = par("processingDelay").doubleValue();
+  channelDatarate = par("channelDatarate").doubleValue();
+  hubAddress = par("hubAddress").intValue();
+  destinationRangeStart = par("destinationRangeStart").intValue();
+  destinationRangeEnd = par("destinationRangeEnd").intValue();
   currentSatellite = nullptr;
   currentSatGateIndex = -1;
 
@@ -41,7 +47,7 @@ void GroundStation::initialize() {
   // Queue Init - Larger Buffer for GS too
   txQueue = new cQueue("txQueue");
   txFinishTimer = new cMessage("txFinishTimer");
-  maxQueueSize = 1000; 
+  maxQueueSize = par("maxQueueSize").intValue();
   
   // DEBUG: Check actual Packet Size
   int pSize = par("packetSize").intValue();
@@ -51,7 +57,7 @@ void GroundStation::initialize() {
      << position.y << ", " << position.z << ") km" << endl;
 
   handoverTimer = new cMessage("handoverTimer");
-  scheduleAt(simTime() + 1.0, handoverTimer);
+  scheduleAt(simTime() + handoverInterval, handoverTimer);
 
   trafficTimer = new cMessage("trafficTimer");
   scheduleAt(simTime() + par("sendInterval"), trafficTimer);
@@ -65,7 +71,7 @@ void GroundStation::handleMessage(cMessage *msg) {
       processTxQueue();
   } else if (msg == handoverTimer) { // handover timer
     performHandover();
-    scheduleAt(simTime() + 1.0, handoverTimer); // Check handover every 1s
+    scheduleAt(simTime() + handoverInterval, handoverTimer); // Check handover every 1s
   } else if (msg == trafficTimer) {
     // Generate Packet
     char pktName[32];
@@ -75,12 +81,12 @@ void GroundStation::handleMessage(cMessage *msg) {
     packet->sourceId = myAddress;
     
     // Target Logic
-    if (myAddress == 99) {
-        // I am Istanbul -> Send to random hometown (101-110)
-        packet->destinationId = 101 + intuniform(0, 9);
+    if (myAddress == hubAddress) {
+        // I am Hub -> Send to random destination in range
+        packet->destinationId = destinationRangeStart + intuniform(0, destinationRangeEnd - destinationRangeStart);
     } else {
-        // I am a Hometown -> Send to Istanbul (99)
-        packet->destinationId = 99;
+        // I am a spoke -> Send to Hub
+        packet->destinationId = hubAddress;
     }
     
     packet->packetId = packetsSent;
@@ -297,7 +303,6 @@ void GroundStation::connectToSatellite(cModule *satellite) {
   // Propagation delay = distance / speed_of_light + processing delay
   // Speed of light = 299792.458 km/s
   double propagationDelay = distance / 299792.458;  // seconds
-  double processingDelay = 0.001;  // 1ms processing
   double totalDelay = propagationDelay + processingDelay;
 
   EV << "GS " << myAddress << " -> Sat " << satellite->par("satelliteId").intValue()
@@ -305,12 +310,12 @@ void GroundStation::connectToSatellite(cModule *satellite) {
 
   // Create channels (GS -> Satellite)
   cDatarateChannel *channelToSat = cDatarateChannel::create("gsToSat");
-  channelToSat->setDatarate(4e9);  // 4 Gbps
+  channelToSat->setDatarate(channelDatarate);
   channelToSat->setDelay(totalDelay);
 
   // Create channels (Satellite -> GS)
   cDatarateChannel *channelFromSat = cDatarateChannel::create("satToGs");
-  channelFromSat->setDatarate(4e9);
+  channelFromSat->setDatarate(channelDatarate);
   channelFromSat->setDelay(totalDelay);
 
   // Connect: GS -> Satellite
